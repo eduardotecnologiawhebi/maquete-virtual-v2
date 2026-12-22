@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cordeiro’s • Maquete Virtual</title>
+<meta name="claude:search" content="Maquete virtual 3D de ferreomodelismo da loja Cordeiro’s Hobby Shop. A pessoa conduz trens por maquetes prontas, comanda desvios e ultrapassagens, monta a própria maquete com trilhos, casas e árvores, muda horário e clima e vê os produtos da loja em 3D. Também conhecida como simulador de trem de brinquedo ou layout de trem virtual.">
+<meta name="description" content="Conduza trens e monte a sua maquete virtual em 3D com as locomotivas, vagões e construções da Cordeiro’s Hobby Shop.">
+<style>/*styles*/</style></head>
+<body>
+<canvas id="world" aria-label="Maquete virtual da Serra Paulista"></canvas>
+<header>
+  <div class="panel brand"><img alt="Cordeiro’s Hobby Shop" src="data:image/png;base64,LOGO_DATA"><i></i><button id="scene"><s data-i="mountain"></s>Serra Paulista<s data-i="down"></s></button></div>
+  <nav class="panel"><button id="drive" class="active"><s data-i="train"></s>Conduzir</button><button id="edit"><s data-i="build"></s>Montar</button></nav>
+  <div class="panel tools">
+    <button id="save" title="Salvar no navegador"><s data-i="save"></s><span>Salvar</span></button>
+    <button id="share" title="Compartilhar"><s data-i="share"></s></button><i></i>
+    <input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume dos trilhos" title="Volume dos trilhos" hidden>
+    <button id="sound" title="Ativar som"><s data-i="mute"></s></button>
+    <button id="full" title="Tela cheia"><s data-i="full"></s></button>
+  </div>
+</header>
+<main>
+  <section id="driving">
+    <div class="strip">
+      <div class="panel"><button id="camera" title="Câmeras e iluminação"><s data-i="camera"></s><span>Acompanhar</span><s data-i="up"></s></button><i></i><button id="reset" title="Centralizar câmera"><s data-i="target"></s></button></div>
+      <button id="line" class="panel" hidden><s data-i="branch"></s><span></span></button>
+      <button id="shop" class="panel yellow"><s data-i="bag"></s>Ver na loja</button>
+    </div>
+    <div class="panel deck">
+      <button id="engine"><div id="preview"></div><span><strong></strong><small></small></span><s data-i="up"></s></button>
+      <i></i>
+      <div class="motion">
+        <button id="play" class="yellow" title="Pausar"><s data-i="pause"></s></button>
+        <div class="readout"><strong id="speed">10</strong><small>km/h</small></div>
+        <label>Velocidade <span id="setpoint"></span><input id="rate" aria-label="Velocidade em km/h" type="range" min="0" max="40" value="10"></label>
+      </div>
+      <i></i>
+      <div class="functions">
+        <button id="reverse"><s data-i="reverse"></s><span>Inverter</span></button>
+        <button id="horn" title="Segure para buzinar (B)" aria-pressed="false"><s data-i="horn"></s>Buzina</button>
+        <button id="light" class="lit"><s data-i="light"></s>Faróis</button>
+        <button id="stop"><s data-i="stop"></s>Parar</button>
+      </div>
+    </div>
+  </section>
+  <section id="editing" hidden>
+    <div class="strip"><div class="panel" id="hint">Selecione uma peça e toque no terreno.</div><div class="panel"><button id="turn" hidden title="Girar seleção (R)"><s data-i="rotate"></s></button><button id="cancel" hidden title="Cancelar movimento (Esc)"><s data-i="close"></s></button><button id="undo" title="Desfazer"><s data-i="undo"></s></button><button id="redo" title="Refazer"><s data-i="undo"></s></button><button id="clear" title="Limpar cenário"><s data-i="trash"></s></button></div></div>
+    <div class="panel palette"></div>
+  </section>
+</main>
+<div id="notice" role="status"></div>
+<dialog><div class="heading"><h2></h2><button id="close" title="Fechar"><s data-i="close"></s></button></div><div id="content"></div>
+<p id="credit">Quer uma maquete virtual como esta para o seu negócio? Fale com o desenvolvedor: <a href="mailto:tecnologia.whebi@gmail.com?subject=%5BCordeirosHobby%5D%20Quero%20uma%20maquete%20virtual&amp;body=Ol%C3%A1%21%20Conheci%20seu%20trabalho%20pela%20maquete%20virtual%20da%20CordeirosHobby%20e%20gostaria%20de%20saber%20mais%20sobre%20uma%20maquete%20para%20o%20meu%20neg%C3%B3cio.">tecnologia.whebi@gmail.com</a></p></dialog>
+<div id="loading">Preparando a maquete…</div>
+<!--license-->
+<script>/*bundle*/</script></body></html>
