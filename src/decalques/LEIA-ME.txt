@@ -1,0 +1,3 @@
+Coloque aqui um PNG com fundo transparente com o nome do modelo e rode "npm run build".
+Exemplo: decalques/sd40.png aparece nos dois lados da locomotiva EMD SD40-2.
+Nomes: sd40 u28 c39 ft sw12 tanque graneleiro carvao cegonha passageiros
