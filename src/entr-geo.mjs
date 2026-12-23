@@ -46,38 +46,68 @@ export function linha(poses) {
   return { pontos: out, comprimento: L, marcos }
 }
 // ---- Trechos (blocos). Cada um vai de um aparelho de via a outro, no sentido da circulação ----------------------
+const pose = (a, x, z, r, R, d) => { let q; if (d < 0 && R < 0) return null; const [t, m, u, tipo] = dubins(a, [x, z, r], R), g = c => c === 'L' ? 1 : -1, L = (t + m + u) * R, alvo = d < 0 ? L + d : d; q = [...a]; let s = 0
+  for (const [n, k] of [[t * R, g(tipo[0])], [m * R, 0], [u * R, g(tipo[2])]]) { const w = Math.min(n, Math.max(0, alvo - s)), N = Math.max(1, Math.ceil(w / .02)); for (let i = 0; i < N; i++) { const e = w / N, b = q[2] + k * e / R / 2; q[0] += Math.cos(b) * e; q[1] += Math.sin(b) * e; q[2] += k * e / R } s += n }
+  return [q[0], q[1], q[2]] }
 const OZ = 36, IZ = 33.4, OX = 62, IX = 59.4, RO = 15, RI = 12.4, AX = 44
 export const ESPACO = Object.freeze({ OZ, IZ, OX, IX, O2: 39.6, I2: 29.8, AX })
 export const J1 = Object.freeze([IX, 8, -H]), J2 = Object.freeze([-IX, 19, H])
 const T = (nome, poses, extra = {}) => Object.freeze({ nome, ...linha(poses), ...extra })
+export const GIRADOR = Object.freeze({ x: -29, z: 14.5, raio: 3.7, saida: 4.1, vaga: 12.4, vagas: Object.freeze([-2.62, -2.22, -1.82, -1.42, -1.02]), entra: -1.035, sai: .87 })
+const gira = (a, r) => [GIRADOR.x + Math.cos(a) * r, GIRADOR.z + Math.sin(a) * r]
+const X1 = 69.3, PD = 2.7, PZ = 24 // via 1 do pátio, distância entre vias e ponto em que o pátio encontra a saída
 export const TRECHOS = Object.freeze({
   // linha externa: sul → oeste → norte → leste
+  OJ: T('Entrada da Central', [[47, OZ, PI], [AX, OZ, PI]]),
   O1: T('Central · via 1', [[AX, OZ, PI], [-AX, OZ, PI]], { foul: 17 }),
   O2: T('Central · via 2', [[AX, OZ, PI], [27, 39.6, PI, 0, 16], [-27, 39.6, PI], [-AX, OZ, PI, 0, 16]], { foul: 17 }),
-  OO: T('Curva oeste', [[-AX, OZ, PI], [-OX + RO, OZ, PI], [-OX, OZ - RO, -H, 0, RO], [-OX, -OZ + RO, -H], [-OX + RO, -OZ, 0, 0, RO], [-22, -OZ, 0]]),
+  OO: T('Curva oeste', [[-AX, OZ, PI], [-OX + RO, OZ, PI], [-OX, OZ - RO, -H, 0, RO], [-OX, 0, -H]]),
+  OP: T('Reta oeste', [[-OX, 0, -H], [-OX, -OZ + RO, -H], [-OX + RO, -OZ, 0, 0, RO], [-22, -OZ, 0]]),
   ON: T('Vale Verde', [[-22, -OZ, 0], [22, -OZ, 0]]),
-  OL: T('Curva leste', [[22, -OZ, 0], [OX - RO, -OZ, 0], [OX, -OZ + RO, H, 0, RO], [OX, OZ - RO, H], [OX - RO, OZ, PI, 0, RO], [AX, OZ, PI]]),
+  OM: T('Ponte do rio', [[22, -OZ, 0], [47, -OZ, 0]]),
+  OL: T('Curva leste', [[47, -OZ, 0], [OX, -OZ + RO, H, 0, RO], [OX, OZ - RO, H], [47, OZ, PI, 0, RO]], { foul: 11 }),
+  // pátio leste: entra pelo norte, sai pelo sul
+  YN: T('Entrada do pátio', [[47, -OZ, 0], [X1 - 15, -OZ, 0], [X1, -OZ + 15, H, 0, 15]]),
+  P1: T('Pátio · via 1', [[X1, -21, H], [X1, PZ, H]], { foul: 1.2 }),
+  P2: T('Pátio · via 2', [[X1 + PD, -31, H], [X1 + PD, 5.7, H], [X1, 18, H, 0, 14], [X1, PZ, H]], { foul: 1.2 }),
+  YS: T('Saída do pátio', [[X1, PZ, H], [X1 - 12, OZ, PI, 0, 12], [47, OZ, PI]], { foul: 11 }),
   // linha interna: sul → leste → norte → oeste
-  I1: T('Central · via 3', [[-AX, IZ, 0], [AX, IZ, 0]], { foul: 17 }),
-  I2: T('Central · via 4', [[-AX, IZ, 0], [-27, 29.8, 0, 0, 16], [27, 29.8, 0], [AX, IZ, 0, 0, 16]], { foul: 17 }),
+  I1: T('Central · via 3', [[-47, IZ, 0], [AX, IZ, 0]], { foul: 17 }),
+  I2: T('Central · via 4', [[-47, IZ, 0], [-AX, IZ, 0], [-27, 29.8, 0, 0, 16], [27, 29.8, 0], [AX, IZ, 0, 0, 16]], { foul: 17 }),
   IL: T('Subida leste', [[AX, IZ, 0], [IX - RI, IZ, 0], [IX, IZ - RI, -H, 0, RI], J1]),
   IN: T('Reta norte', [J1, [IX, -IZ + RI, -H], [IX - RI, -IZ, PI, 0, RI], [4, -IZ, PI]]),
   IP: T('Curva do rio', [[4, -IZ, PI], [-IX + RI, -IZ, PI], [-IX, -IZ + RI, H, 0, RI], J2], { foul: 10 }),
-  IO: T('Junção oeste', [J2, [-IX, IZ - RI, H], [-IX + RI, IZ, 0, 0, RI], [-AX, IZ, 0]]),
+  IO: T('Junção oeste', [J2, [-IX, IZ - RI, H], [-IX + RI, IZ, 0, 0, RI]]),
+  // depósito: sai do girador para a via 4 da Central; volta por trás, pela junção oeste
+  DS: T('Saída do depósito', [[...gira(GIRADOR.sai, -3), GIRADOR.sai], [...gira(GIRADOR.sai, 4), GIRADOR.sai], [-11, 29.8, 0, 0, 11], [27, 29.8, 0], [AX, IZ, 0, 0, 16]], { foul: 17 }),
+  DN: T('Volta ao depósito', [[-47, IZ, 0], [...gira(GIRADOR.entra, -4), GIRADOR.entra, 0, 12], [...gira(GIRADOR.entra, 3), GIRADOR.entra]], { foul: 7.4 }),
   // linha da serra: ponte do lago, laço sobre si mesma, estação do alto, túnel e descida
-  S1: T('Ponte do lago', [J1, [42, -6, PI, .75, 13], [-2, -6, PI, 1.55]]),
-  S2: T('Laço', [[-2, -6, PI, 1.55], [-12.5, 4.5, H, 2.3, 10.5], [-2, 15, 0, 3.0, 10.5], [8.5, 4.5, -H, 3.65, 10.5], [8.5, -9, -H, 4.35]]),
-  S3: T('Alto da Serra', [[8.5, -9, -H, 4.35], [-3.5, -21, PI, 4.4, 12], [-36, -21, PI, 4.4]], { foul: 1.5 }),
-  S4: T('Túnel e descida', [[-36, -21, PI, 4.4], [-47, -10, H, 2.95, 11], [-47, -2, H, 2.2], [...J2, 0, 11]], { foul: 10 })
+  S1: T('Ponte do lago', [J1, [...pose(J1, 42, -6, PI, 13, 6.5), 0, 13], [42, -6, PI, .7, 13], [-2, -6, PI, 1.5]]),
+  S2: T('Laço', [[-2, -6, PI, 1.5], [-12.5, 4.5, H, 2.15, 10.5], [-2, 15, 0, 2.8, 10.5], [8.5, 4.5, -H, 3.45, 10.5], [8.5, -9, -H, 4.05]]),
+  S3: T('Alto da Serra', [[8.5, -9, -H, 4.05], [-3.5, -21, PI, 4.1, 12], [-36, -21, PI, 4.1]], { foul: 1.5 }),
+  S4: T('Túnel e descida', [[-36, -21, PI, 4.1], [-47, -10, H, 2.55, 11], [-47, -2, H, 1.82], [...pose([-47, -2, H], ...J2, 11, -6.5), 0, 11], [...J2, 0, 11]], { foul: 10 })
 })
-// Pátio leste, fora da linha dupla: puxador ao sul, feixe de quatro vias ao norte
-const PX = 66.6, PD = 2.7
-const pat = k => linha([[PX + PD * 1.5, 50, -H], [PX + PD * 1.5, 24, -H], [PX + PD * k, 6, -H, 0, 14], [PX + PD * k, -31, -H]])
-export const PATIO = Object.freeze([0, 1, 2, 3].map(k => Object.freeze({ nome: 'Pátio ' + (k + 1), x: PX + PD * k, ...pat(k) })))
-export const LIGACAO = Object.freeze(linha([[OX, 30 - 14, -H], [PX, -6, -H, 0, 16]])) // ligação do pátio com a linha externa
-// Depósito: girador e rotunda
-export const GIRADOR = Object.freeze({ x: -29, z: 14.5, raio: 3.7, saida: 4.1, vaga: 12.4, vagas: Object.freeze([-2.62, -2.22, -1.82, -1.42, -1.02].map(a => a)), acesso: .52 })
-export const ACESSO = Object.freeze(linha([[GIRADOR.x + 3.8 * Math.cos(.52), GIRADOR.z + 3.8 * Math.sin(.52), .52], [-14, 21.8, .1, 0, 14], [-9, 21.8, 0]]))
+// O trecho DS usa a via 4 da Central a partir do meio dela: um exclui o outro.
+export const CONFLITO = Object.freeze({ DS: 'I2', I2: 'DS' })
+// Manobra no pátio: do fim do puxador (sul) até o fundo da via (norte)
+const PUX = 50
+export const PATIO = Object.freeze([null, Object.freeze(linha([[X1, PUX, -H], [X1, -21, -H]])), Object.freeze(linha([[X1, PUX, -H], [X1, 18, -H], [X1 + PD, 5.7, -H, 0, 14], [X1 + PD, -31, -H]]))])
+export const PUXADOR = PUX - PZ
+// Vias que só existem no desenho (ou só parte delas): puxador e vias de estacionamento
+const corta = (t, a, b) => { const n = t.pontos.length - 1; return { comprimento: b - a, pontos: t.pontos.slice(Math.round(a / t.comprimento * n), Math.round(b / t.comprimento * n) + 1) } }
+export const EXTRAS = Object.freeze({
+  LE: linha([[X1, PZ, H], [X1, PUX, H]]),
+  P0: linha([[X1, 13, -H], [X1 - PD, .7, -H, 0, 14], [X1 - PD, -19.5, -H]]),
+  P3: linha([[X1, PZ, -H], [X1 + 2 * PD, 7.3, -H, 0, 14], [X1 + 2 * PD, -31, -H]])
+})
+const T2 = TRECHOS
+// O que é desenhado: vias principais inteiras e ramais só no trecho próprio
+export const VIAS = Object.freeze({
+  ...Object.fromEntries(['OJ', 'O1', 'OO', 'OP', 'ON', 'OM', 'OL', 'YN', 'P1', 'YS', 'I1', 'IL', 'IN', 'IP', 'IO', 'S1', 'S2', 'S3', 'S4', 'O2'].map(k => [k, T2[k]])),
+  I2: corta(T2.I2, 3, T2.I2.comprimento), P2: corta(T2.P2, 0, T2.P2.comprimento - 6), DN: corta(T2.DN, 0, T2.DN.comprimento - 6.8), DS: corta(T2.DS, 6.8, T2.DS.marcos[2]), ...EXTRAS
+})
+// Aparelhos de mudança de via: [ramal, ponta do ramal (0 início, 1 fim), vias principais ao lado]
+export const DESVIOS = Object.freeze([['O2', 0, ['O1']], ['O2', 1, ['O1']], ['I2', 0, ['I1']], ['I2', 1, ['I1']], ['S1', 0, ['IN']], ['S4', 1, ['IP']], ['YN', 0, ['OL']], ['YS', 1, ['OL']], ['YS', 0, ['LE']], ['P0', 0, ['P1']], ['P2', 1, ['P1']], ['P3', 0, ['P1']], ['DN', 0, ['I1']], ['DS', 1, ['I2']]])
 
 // ---- Consulta por arco ----------------------------------------------------------------------------------------
 export function ponto(t, s) {
@@ -118,8 +148,7 @@ const emTunel = (id, s) => id === TUNEL.trecho && s > TUNEL.de && s < TUNEL.ate
 const CEL = 4, malha = new Map(), chave = (i, j) => i * 4096 + j
 {
   const poe = (P, id, L) => { for (let i = 0; i < P.length; i += 2) { const [x, y, z] = P[i], s = i / (P.length - 1) * L, k = chave(Math.floor(x / CEL) + 100, Math.floor(z / CEL) + 100); if (!malha.has(k)) malha.set(k, []); malha.get(k).push([x, y, z, ehPonte(id, s) || (margem(x, z) < 1.6 && id !== 'S2') ? 1 : emTunel(id, s) ? 2 : 0, id[0] === 'S' ? 1.9 : .95]) } }
-  for (const [id, t] of Object.entries(TRECHOS)) poe(t.pontos, id, t.comprimento)
-  PATIO.forEach((t, i) => poe(t.pontos, 'P' + i, t.comprimento)); poe(LIGACAO.pontos, 'L', LIGACAO.comprimento); poe(ACESSO.pontos, 'A', ACESSO.comprimento)
+  for (const [id, t] of Object.entries(VIAS)) poe(t.pontos, id, t.comprimento)
 }
 // Via mais próxima até 8 u: {d, y, tipo}. tipo 0 no chão, 1 em ponte, 2 em túnel.
 export function viaPerto(x, z, raio = 8, tipos = 7) {
@@ -128,7 +157,9 @@ export function viaPerto(x, z, raio = 8, tipos = 7) {
   return r ? { d: Math.sqrt(d2), y: r[1], tipo: r[3] } : null
 }
 // Platôs nivelados para construções: [x, z, raio, y]
-export const PLATOS = Object.freeze([[GIRADOR.x, GIRADOR.z, 14.5, -.06], [-2, 4.5, 4.4, 3.35], [-21, -24.6, 5.2, 4.36]])
+export const PLATOS = Object.freeze([[GIRADOR.x, GIRADOR.z, 14.5, -.06], [-2, 4.5, 4.4, 3.35], [-21, -24.6, 5.2, 4.06]])
+let bocasG = null // [ponto, direção para fora] de cada boca
+const bocasTunel = () => bocasG ??= [[TUNEL.de, -1], [TUNEL.ate, 1]].map(([s, k]) => { const t = TRECHOS[TUNEL.trecho], p = ponto(t, s), r = rumo(t, s), h = Math.hypot(r[0], r[2]); return [p, [k * r[0] / h, k * r[1] / h, k * r[2] / h]] })
 export function altura(x, z) {
   let h = natural(x, z)
   for (const [px, pz, r, y] of PLATOS) { const q = Math.hypot(x - px, z - pz); if (q < r + 4) h = h + (y - h) * suave(r + 4, r, q) }
@@ -141,5 +172,10 @@ export function altura(x, z) {
     hi = Math.min(hi, p[3] === 1 ? b - .5 + q * 1.1 : b + q * p[4])
     if (p[3] === 0) lo = Math.max(lo, b - q * .8)
   } }
-  return Math.min(Math.max(h, lo), hi)
+  // na frente das bocas do túnel o chão fica plano, na altura do lastro, até os muros de ala
+  for (const [q, r] of bocasTunel()) { const dx = x - q[0], dz = z - q[2], a = dx * r[0] + dz * r[2], l = Math.abs(-dx * r[2] + dz * r[0]); if (a > -.6 && a < 9 && l < 8) lo = Math.max(lo, q[1] - .13 + Math.min(0, r[1]) * Math.max(0, a) - Math.max(0, l - 3.0 - .3 * a) * .8 - Math.max(0, a - 3.8) * .7) }
+  h = Math.min(Math.max(h, lo), hi)
+  // sobre o túnel o morro nunca fica abaixo da abóbada
+  const v = viaPerto(x, z, 5.5); if (v && v.tipo === 2) h = Math.max(h, v.y + 3.75 - Math.max(0, v.d - 2.6) * .55)
+  return h
 }

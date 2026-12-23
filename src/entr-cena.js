@@ -6,12 +6,14 @@ import { criar, instanciar, medidas } from './acervo.js'
 import { canvas, logo, train, rng } from './models.js'
 import { texturas, materialTerreno } from './serra-textura.js'
 import { materialObra } from './texturas-obra.js'
-import { construirVia3D } from './via-3d.js'
+import { construirVia3D, DIM } from './via-3d.js'
 import { criarPassagem } from './passagem.js'
 import { montanhas } from './montanhas.js'
 import { comNeve } from './neve.js'
 import { repetida } from './solo.js'
 import { criarSinal } from './sinal.js'
+import { prepararDesvio, construirDesvios, lastroRamal } from './entr-desvio.js'
+import { ROTUNDA } from './entr-sim.mjs'
 
 const PI = Math.PI
 const caixa = (w, h, d, x, y, z, ry = 0, rz = 0) => { const g = new T.BoxGeometry(w, h, d); if (rz) g.rotateZ(rz); if (ry) g.rotateY(ry); g.translate(x, y, z); return g }
@@ -35,7 +37,7 @@ export const LUGARES = Object.freeze([
   // morro do laço e estação do alto
   ['mineradora', -2, 4.6, 0], ['rural', -20, -25.4, 0],
   // depósito
-  ['combustivel', -14.4, 18.6, 0], ['caixa', -20.6, 24.6, 0],
+  ['combustivel', -17.6, 20.4, PI * .28], ['caixa', -14.2, 17.4, 0],
   // Vale Verde
   ['rural', -4, -40.4, 0, 0xdfe6d8, 0x3f6a58], ['casa', -13, -43.2, 0, 0xe9c57a, 0xffffff], ['casa', 8, -43.4, 0, 0xf0ead8, 0x4a7a9a], ['poste', -9.4, -40.2, 0], ['gente', 1.6, -40.6, 1],
   // pátio leste
@@ -64,8 +66,9 @@ function relevo(tex) {
     spl.set([Math.max(0, 1 - rocha - brita - terra), terra, rocha, brita], k * 4)
     const q = .86 + .26 * n; col.set([q * (1 + .08 * nf), q, q * .93], k * 3)
   }
-  const idx = [], fora = (x, z) => bocas.some(([b, r, s]) => { const dx = x - b[0], dz = z - b[2], a = (dx * r[0] + dz * r[2]) * s, l = Math.abs(-dx * r[2] + dz * r[0]); return a > -1.0 && a < 2.4 && l < 1.55 })
-  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) { if (fora(x0 + (i + .5) * p, z0 + (j + .5) * p)) continue; const a = j * nx + i, d = a + nx; idx.push(a, d, a + 1, a + 1, d, d + 1) }
+  // A parede vertical das bocas do túnel fica com a pedra do portal: tira do relevo as células que ligam o chão ao topo do morro ali.
+  const idx = [], parede = (i, j) => { const x = x0 + (i + .5) * p, z = z0 + (j + .5) * p; return bocas.some(([b, r, s]) => { const dx = x - b[0], dz = z - b[2], a = (dx * r[0] + dz * r[2]) * s, l = Math.abs(-dx * r[2] + dz * r[0]); if (a < -1.7 || a > 2.2 || l > 3.0) return false; const q = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]; return Math.min(...q) < b[1] + 2.9 && Math.max(...q) > b[1] + .5 }) }
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) { if (parede(i, j)) continue; const a = j * nx + i, d = a + nx; idx.push(a, d, a + 1, a + 1, d, d + 1) }
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setAttribute('aSplat', new T.BufferAttribute(spl, 4)); g.setIndex(idx); g.computeVertexNormals()
   const m = new T.Mesh(g, materialTerreno(tex)); m.receiveShadow = true; m.name = 'relevo'; return m
@@ -84,15 +87,13 @@ function agua(tex) {
 }
 const comTangente = P => P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], h = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1; return { x: p[0], y: p[1], z: p[2], tx: (b[0] - a[0]) / h, ty: (b[1] - a[1]) / h, tz: (b[2] - a[2]) / h } })
 function vias(tex) {
-  const g = new T.Group(), detalhes = [], faz = (P, L, corte = 0) => {
-    const n = corte ? Math.round(corte / G.PASSO) : 0, Q = P.slice(n, n ? P.length - n : undefined), v = construirVia3D([{ pontos: comTangente(Q), passo: G.PASSO, lastro: true }], { tex, pedacos: Math.max(1, Math.round(L / 32)), cada: 1 })
-    g.add(v.grupo); detalhes.push(...v.detalhes)
-  }
-  for (const [id, t] of Object.entries(G.TRECHOS)) faz(t.pontos, t.comprimento, id === 'O2' || id === 'I2' ? .75 : 0)
-  G.PATIO.forEach((t, i) => { if (i < 3) { const n = i ? Math.round(27 / G.PASSO) : 0; faz(t.pontos.slice(n), t.comprimento) } else faz(t.pontos.slice(Math.round(27 / G.PASSO)), 55) })
-  faz(G.LIGACAO.pontos, 22, .5); faz(G.ACESSO.pontos, 18)
-  const { x, z, vagas, saida, vaga } = G.GIRADOR
-  for (const a of vagas) { const P = []; for (let r = saida; r <= saida + vaga - 2; r += .25) P.push([x + Math.cos(a) * r, 0, z + Math.sin(a) * r]); faz(P, 10) }
+  const g = new T.Group(), detalhes = [], P = Object.fromEntries(Object.entries(G.VIAS).map(([id, t]) => [id, comTangente(t.pontos)])), ramais = new Set(G.DESVIOS.map(d => d[0]))
+  const pares = G.DESVIOS.map(([id, ponta, main]) => prepararDesvio(P[id], ponta, main.map(m => P[m]))); let mats
+  const faz = (pontos, L, lastro) => { const v = construirVia3D([{ pontos, passo: G.PASSO, lastro }], { tex, pedacos: Math.max(1, Math.round(L / 32)), cada: 1 }); g.add(v.grupo); detalhes.push(...v.detalhes); mats ??= v.materiais }
+  for (const [id, t] of Object.entries(G.VIAS)) { const r = ramais.has(id); faz(P[id], t.comprimento, !r); if (r) { const n = Math.max(1, Math.round(t.comprimento / 32)), q = Math.ceil(P[id].length / n); for (let a = 0; a < P[id].length - 1; a += q) g.add(lastroRamal(P[id].slice(a, a + q + 1), mats.matBrita)) } }
+  g.add(construirDesvios(pares, mats.matDorm))
+  g.userData.brita = mats.matBrita; const { x, z, vagas, saida, vaga } = G.GIRADOR
+  for (const a of vagas) { const Q = []; for (let r = saida - .3; r <= saida + vaga - 2; r += .25) Q.push([x + Math.cos(a) * r, 0, z + Math.sin(a) * r]); faz(comTangente(Q), 10, true) }
   g.traverse(o => { if (o.isMesh) o.castShadow = false }) // rente ao chão: a sombra não faz falta e pesa
   g.userData.detalhe = v => { for (const m of detalhes) m.visible = v }
   return g
@@ -100,7 +101,7 @@ function vias(tex) {
 // Tabuleiro, guarda-corpo e pilares onde a via passa acima do chão
 function viadutos() {
   const pedra = [], conc = [], ferro = []
-  const trechos = [...Object.values(G.TRECHOS).map(t => t.pontos)]
+  const trechos = Object.values(G.VIAS).map(t => t.pontos)
   for (const P of trechos) {
     let ini = -1
     const vao = P.map(p => p[1] - G.altura(p[0], p[2]) > .72)
@@ -121,7 +122,7 @@ function viadutos() {
     const passo = 18 // pilares a cada 4,5 u
     for (let i = a + 9; i < b - 4; i += passo) {
       const p = P[i], q = P[i + 1], ry = Math.atan2(-(q[2] - p[2]), q[0] - p[0]), chao = G.altura(p[0], p[2]) - 1.5, h = p[1] - .33 - chao; if (h < 1.7) continue
-      if (Object.values(G.TRECHOS).some(t => t.pontos.some(k => k[1] < p[1] - 1.5 && Math.hypot(k[0] - p[0], k[2] - p[2]) < 2.5))) continue // não apoia sobre a via de baixo
+      if (Object.values(G.VIAS).some(t => t.pontos.some(k => k[1] < p[1] - 1.5 && Math.hypot(k[0] - p[0], k[2] - p[2]) < 2.5))) continue // não apoia sobre a via de baixo
       pedra.push(caixa(.95, h, 1.7, p[0], chao + h / 2, p[2], ry), caixa(1.25, .28, 2.1, p[0], p[1] - .46, p[2], ry))
       if (h > 2.2) pedra.push(caixa(1.2, .5, 2.0, p[0], chao + 1.35, p[2], ry))
     }
@@ -130,20 +131,32 @@ function viadutos() {
   g.add(malha(conc, comNeve(materialObra({ tipo: 'concreto', ladrilho: 2.4, roughness: .95, cor: 0x9c958a })), 'tabuleiro'), malha(pedra, comNeve(materialObra({ tipo: 'alvenaria', ladrilho: 1.8, roughness: .93, cor: 0x9a8f7f })), 'pilares'), malha(ferro, cor(0x2e4a42, .55, .3), 'guarda', false))
   return g
 }
-function tunel() {
-  const g = new T.Group(), t = G.TRECHOS[G.TUNEL.trecho], pedra = comNeve(materialObra({ tipo: 'alvenaria', ladrilho: 1.5, roughness: .94, cor: 0x9a9083 }))
-  // boca: placa de pedra com arco vazado
-  const arco = (r, y0) => { const s = []; s.push([-r, 0]); for (let i = 0; i <= 14; i++) { const a = PI - PI * i / 14; s.push([Math.cos(a) * r, y0 + Math.sin(a) * r]) } s.push([r, 0]); return s }
-  const forma = new T.Shape([[-3.1, -2.2], [3.1, -2.2], [2.7, 3.1], [1.5, 3.7], [-1.5, 3.7], [-2.7, 3.1]].map(p => new T.Vector2(...p))); forma.holes.push(new T.Path(arco(1.28, 1.35).map(p => new T.Vector2(...p))))
+function tunel(brita) {
+  const g = new T.Group(), t = G.TRECHOS[G.TUNEL.trecho], pedra = comNeve(materialObra({ tipo: 'alvenaria', ladrilho: 1.5, roughness: .94, cor: 0x9a9083 })), R = 1.42, Y0 = 1.35
+  const arco = (r, y0, n = 16) => { const s = [[-r, -.3]]; for (let i = 0; i <= n; i++) { const a = PI - PI * i / n; s.push([Math.cos(a) * r, y0 + Math.sin(a) * r]) } s.push([r, -.3]); return s }
+  // boca: placa de pedra com arco vazado, coroamento, aduelas, muros de ala e soleira
+  const forma = new T.Shape([[-3.3, -2.4], [3.3, -2.4], [3.3, 3.2], [1.9, 4.2], [-1.9, 4.2], [-3.3, 3.2]].map(p => new T.Vector2(...p))); forma.holes.push(new T.Path(arco(R - .06, Y0).map(p => new T.Vector2(...p))))
   for (const [s, k] of [[G.TUNEL.de, -1], [G.TUNEL.ate, 1]]) {
-    const p = G.ponto(t, s), r = G.rumo(t, s), geo = new T.ExtrudeGeometry(forma, { depth: .5, bevelEnabled: false }), m = new T.Mesh(geo, pedra); m.castShadow = m.receiveShadow = true
-    m.position.set(p[0], p[1], p[2]); m.rotation.y = Math.atan2(r[0], r[2]) + (k < 0 ? PI : 0); g.add(m)
-    const c = new T.Mesh(new T.BoxGeometry(3.4, .22, .72), pedra); c.position.set(0, 3.75, .25); m.add(c)
+    const p = G.ponto(t, s), r = G.rumo(t, s), b = new T.Group(); b.position.set(p[0], p[1], p[2]); b.rotation.y = Math.atan2(r[0], r[2]) + (k < 0 ? PI : 0); g.add(b) // +Z local aponta para fora
+    const placa = new T.ExtrudeGeometry(forma, { depth: .55, bevelEnabled: false }), partes = [placa.index ? placa.toNonIndexed() : placa]
+    const poe = (w, h, d, x, y, z, ry = 0, rz = 0) => { const q = caixa(w, h, d, x, y, z, ry, rz).toNonIndexed(); partes.push(q) }
+    poe(4.2, .24, .85, 0, 4.28, .28); for (const m of [-1, 1]) { const c = new T.BoxGeometry(1.95, .22, .8); c.rotateZ(-m * Math.atan2(1, 1.4)); c.translate(m * 2.6, 3.78, .28); partes.push(c.toNonIndexed()) }
+    { // aduelas: anel de pedra mais clara saliente em volta do arco, com a pedra-chave
+      const anel = []; for (let i = 0; i < 11; i++) { const e = .012, a0 = PI * i / 11 + e, a1 = PI * (i + 1) / 11 - e, r0 = R - .06, r1 = R + (i === 5 ? .52 : .36), f = new T.Shape(); f.moveTo(Math.cos(a0) * r0, Y0 + Math.sin(a0) * r0); f.lineTo(Math.cos(a0) * r1, Y0 + Math.sin(a0) * r1); f.lineTo(Math.cos((a0 + a1) / 2) * r1, Y0 + Math.sin((a0 + a1) / 2) * r1); f.lineTo(Math.cos(a1) * r1, Y0 + Math.sin(a1) * r1); f.lineTo(Math.cos(a1) * r0, Y0 + Math.sin(a1) * r0); const q = new T.ExtrudeGeometry(f, { depth: i === 5 ? .2 : .14, bevelEnabled: false }); q.translate(0, 0, .54); anel.push(q) }
+      for (const m of [-1, 1]) for (let i = 0; i < 4; i++) { const q = caixa(i % 2 ? .3 : .42, .39, .14, m * (R - .06 + (i % 2 ? .15 : .21)), -.1 + i * .41, .61).toNonIndexed(); for (const n of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(n)) q.deleteAttribute(n); anel.push(q) }
+      const o = new T.Mesh(mergeGeometries(anel), cor(0xb9b2a4, .9)); o.castShadow = o.receiveShadow = true; o.name = 'aduelas'; b.add(o)
+    }
+    for (const m of [-1, 1]) { // ala: muro que desce para longe da boca e segura a encosta
+      const f = new T.Shape([[0, -2.4], [3.6, -2.4], [3.6, .35], [0, 3.0]].map(q => new T.Vector2(...q))), w = new T.ExtrudeGeometry(f, { depth: .4, bevelEnabled: false }); w.rotateY(-PI / 2 + m * .42); w.translate(m * 2.55 + (m > 0 ? .4 : 0), 0, .3); partes.push(w)
+    }
+    partes.forEach(q => { for (const n of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(n)) q.deleteAttribute(n) })
+    const m = new T.Mesh(mergeGeometries(partes), pedra); m.castShadow = m.receiveShadow = true; m.name = 'boca'; b.add(m)
+    const chao = new T.Mesh(caixa(5.8, .5, 2.6, 0, -.4, .5), brita); { const q = chao.geometry.attributes; for (let i = 0; i < q.uv.count; i++) q.uv.setXY(i, q.position.getX(i) * DIM.lastro.repeticao, (q.position.getZ(i) + q.position.getY(i)) * DIM.lastro.repeticao) }; chao.rotation.x = -Math.atan(Math.min(0, k * r[1] / Math.hypot(r[0], r[2]))); chao.position.y = -.02; chao.receiveShadow = true; b.add(chao)
   }
-  // revestimento interno
-  const pos = [], cores = [], idx = [], per = [[-1.4, -.2], ...arco(1.4, 1.35).slice(1, -1), [1.4, -.2]], n = 44
-  for (let i = 0; i <= n; i++) { const s = G.TUNEL.de + (G.TUNEL.ate - G.TUNEL.de) * i / n, p = G.ponto(t, s), r = G.rumo(t, s), h = Math.hypot(r[0], r[2]); const luz = .035 + .30 * Math.exp(-Math.min(i, n - i) * .42); for (const [u, y] of per) { pos.push(p[0] - r[2] / h * u, p[1] + y, p[2] + r[0] / h * u); cores.push(luz, luz * .93, luz * .85) } }
-  const w = per.length; for (let i = 0; i < n; i++) for (let j = 0; j < w - 1; j++) { const a = i * w + j; idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w) }
+  // revestimento interno fechado (abóbada, paredes e piso), escurecendo para o meio
+  const pos = [], cores = [], idx = [], per = arco(R, Y0), n = 60
+  for (let i = 0; i <= n; i++) { const s = G.TUNEL.de + (G.TUNEL.ate - G.TUNEL.de) * i / n, p = G.ponto(t, s), r = G.rumo(t, s), h = Math.hypot(r[0], r[2]), luz = .03 + .30 * Math.exp(-Math.min(i, n - i) * .32); for (const [u, y] of per) { pos.push(p[0] - r[2] / h * u, p[1] + y, p[2] + r[0] / h * u); cores.push(luz, luz * .93, luz * .85) } }
+  const w = per.length; for (let i = 0; i < n; i++) for (let j = 0; j < w; j++) { const a = i * w + j, b = i * w + (j + 1) % w; idx.push(a, b, a + w, b, b + w, a + w) }
   const q = new T.BufferGeometry(); q.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); q.setAttribute('color', new T.Float32BufferAttribute(cores, 3)); q.setIndex(idx)
   const forro = new T.Mesh(q, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })); forro.name = 'forro'; forro.castShadow = true; g.add(forro)
   return g
@@ -218,33 +231,19 @@ function deposito(g) {
   }
   D.add(malha(tij, comNeve(materialObra({ tipo: 'tijolo', ladrilho: 1.7, roughness: .92, cor: 0xc7a493 })), 'rotunda'), malha(mad, cor(0x6b4e36), 'pilares-rotunda'), malha(tel, cor(0x3d3430, .6, .3), 'frisos'))
   const piso = new T.Mesh(new T.RingGeometry(r0 - .3, r1, 36, 1, -a1, a1 - a0).rotateX(-PI / 2), cor(0x8b8378, .97)); piso.position.y = -.045; piso.receiveShadow = true; D.add(piso)
-  // locomotivas: vaga → girador → outra vaga
-  const locos = [[0, {}], [1, { c1: 0x1f5fa8, c2: 0xf2c327 }], [4, { c1: 0x8c1f1f, c2: 0xe9e2d0 }], [2, {}]].map(([tipo, c], i) => { const o = train(tipo, -1, false, c); o.rotation.order = 'YZX'; if (o.userData.facho) o.userData.facho.castShadow = false; if (o.userData.lamps) o.userData.lamps.visible = false; D.add(o); return { o, v: [0, 1, 3, 4][i], r: 0 } })
-  const RP = saida + 6.1
-  let vazia = 2, ang = vagas[2], fase = 'espera', t = 4, quem = null, alvo = 0, vel = 0
-  const poe = (l, r, a) => { l.o.position.set(Math.cos(a) * r, .0, Math.sin(a) * r); l.o.rotation.y = -a } // frente do modelo (−X) aponta para o centro
-  for (const l of locos) poe(l, RP, vagas[l.v])
-  let rnd = rng(77)
-  D.userData.quadro = dt => {
-    const gira = a => { const d = Math.atan2(Math.sin(a - ang), Math.cos(a - ang)), p = Math.sign(d) * Math.min(Math.abs(d), dt * .13); ang += p; return Math.abs(d) < .001 }
-    if (fase === 'espera') { t -= dt; if (t <= 0) { quem = locos[Math.floor(rnd() * locos.length)]; fase = 'busca' } }
-    else if (fase === 'busca') { if (gira(vagas[quem.v])) { fase = 'sai'; quem.r = RP; vel = 0 } }
-    else if (fase === 'sai') { vel = Math.min(.8, vel + dt * .3, Math.sqrt(Math.max(.004, quem.r * .6))); quem.r = Math.max(0, quem.r - vel * dt); poe(quem, quem.r, vagas[quem.v]); if (quem.r < .004) { alvo = vazia; vazia = quem.v; quem.v = alvo; fase = 'vira'; t = 1 } }
-    else if (fase === 'vira') { if ((t -= dt) < 0 && gira(vagas[alvo])) { fase = 'entra'; vel = 0 } poe(quem, 0, ang) }
-    else if (fase === 'entra') { vel = Math.min(.8, vel + dt * .3, Math.sqrt(Math.max(.004, (RP - quem.r) * .6))); quem.r = Math.min(RP, quem.r + vel * dt); poe(quem, quem.r, vagas[quem.v]); if (RP - quem.r < .01) { fase = 'espera'; t = 7 } }
-    mesa.rotation.y = -ang
-  }
-  D.userData.quadro(0); mesa.position.y = .0
-  D.userData.alvos = locos.map(l => l.o)
+  // locomotivas: a simulação diz onde cada uma está; aqui só se põe no lugar
+  const locos = ROTUNDA.map(([tipo, , , c]) => { const o = train(tipo, -1, false, c); o.rotation.order = 'YZX'; if (o.userData.facho) o.userData.facho.visible = false; if (o.userData.lamps) o.userData.lamps.visible = false; g.add(o); return o })
+  D.userData.locos = locos
+  D.userData.atualizar = sim => { mesa.rotation.y = -sim.dep.ang; locos.forEach((o, i) => { const fora = i === sim.dep.ativa; if (o.userData.lamps) o.userData.lamps.visible = fora || i === sim.dep.quem && !['livre', 'espera'].includes(sim.dep.fase); if (fora) return; const [x, z, a] = sim.lugar(i); o.position.set(x, 0, z); o.rotation.set(0, PI - a, 0) }) }
   return D
 }
 function estacionados(g) { // vagões parados nas vias 1 e 4 do pátio
   const alvos = []
-  for (const [k, s0, lista] of [[0, 46, ['carvao', 'graneleiro', 'toras', 'fechado', 'carvao']], [3, 52, ['conteiner', 'conteiner', 'cegonha', 'tanque']]]) lista.forEach((id, i) => {
-    const o = train(0, i, id), p = G.ponto(G.PATIO[k], s0 + i * 5.63); o.position.set(p[0], 0, p[2]); o.rotation.y = -PI / 2; g.add(o); alvos.push(o)
+  for (const [k, s0, lista] of [['P0', 16, ['carvao', 'graneleiro', 'toras']], ['P3', 22, ['conteiner', 'conteiner', 'cegonha', 'tanque', 'carvao']]]) lista.forEach((id, i) => {
+    const o = train(0, i, id), p = G.ponto(G.EXTRAS[k], s0 + i * 5.63); o.position.set(p[0], 0, p[2]); o.rotation.y = -PI / 2; g.add(o); alvos.push(o)
   })
-  const batentes = []; for (const p of G.PATIO) { const q = p.pontos.at(-1); batentes.push(caixa(1.3, .22, .24, q[0], .52, q[2] - .1), caixa(.14, .5, .5, q[0] - .4, .3, q[2] - .2), caixa(.14, .5, .5, q[0] + .4, .3, q[2] - .2)) }
-  { const q = G.ACESSO.pontos.at(-1); batentes.push(caixa(.24, .22, 1.3, q[0] + .1, .52, q[2]), caixa(.5, .5, .14, q[0] + .2, .3, q[2] - .4), caixa(.5, .5, .14, q[0] + .2, .3, q[2] + .4)) }
+  const batentes = []; for (const P of [G.EXTRAS.P0, G.EXTRAS.P3, G.PATIO[2]]) { const q = P.pontos.at(-1); batentes.push(caixa(1.3, .22, .24, q[0], .52, q[2] - .1), caixa(.14, .5, .5, q[0] - .4, .3, q[2] - .2), caixa(.14, .5, .5, q[0] + .4, .3, q[2] - .2)) }
+  { const q = G.EXTRAS.LE.pontos.at(-1); batentes.push(caixa(1.3, .22, .24, q[0], .52, q[2] + .1), caixa(.14, .5, .5, q[0] - .4, .3, q[2] + .2), caixa(.14, .5, .5, q[0] + .4, .3, q[2] + .2)) }
   g.add(malha(batentes, cor(0xb8322a, .6), 'para-choques'))
   return alvos
 }
@@ -264,7 +263,7 @@ function vegetacao(pegadas) {
   for (let x = RUA.x0 + 2, i = 0; x < RUA.x1 - 1; x += 3.9, i++) for (const s of [-1, 1]) { const z = RUA.z + s * 2.15, id = i % 4 === 2 ? 'ipe' : i % 4 === 0 && s > 0 ? 'coqueiro' : 'arvore'; if (pegadas.some(p => Math.hypot(p.x - x, p.z - z) < 1.1)) continue; L[id].push({ x: x + s * .9, y: .12, z, s: .62, sy: .66, giro: i * 1.3 + s, cor: 0xf4f6ec }) }
   for (let i = 0; i < 420; i++) { const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0), m = G.margem(x, z); if (m < -1.2 || m > 2 && r() > .25 || G.viaPerto(x, z, 1.9) || ocupado(x, z, .2)) continue; const e = .14 + r() * .3; pedras.push({ x, y: G.altura(x, z) + e * .1, z, s: e, sy: e * .75, giro: r() * 6.28 }) }
   for (let i = 0; i < 6400; i++) {
-    let x, z; if (i % 3) { const t = Object.values(G.TRECHOS)[Math.floor(r() * 15)], p = G.ponto(t, r() * t.comprimento), a = r() * 6.28, d = 1.2 + r() ** 2 * 3; x = p[0] + Math.cos(a) * d; z = p[2] + Math.sin(a) * d } else { x = x0 + r() * (x1 - x0); z = z0 + r() * (z1 - z0) }
+    let x, z; if (i % 3) { const t = Object.values(G.TRECHOS)[Math.floor(r() * 24)], p = G.ponto(t, r() * t.comprimento), a = r() * 6.28, d = 1.2 + r() ** 2 * 3; x = p[0] + Math.cos(a) * d; z = p[2] + Math.sin(a) * d } else { x = x0 + r() * (x1 - x0); z = z0 + r() * (z1 - z0) }
     const v = G.viaPerto(x, z, 1.15, 1); if (v || G.margem(x, z) < .25 || ocupado(x, z, .1)) continue
     const e = .3 + r() * .5, t = .75 + r() * .5; tufos.push({ x, y: G.altura(x, z) - .02, z, s: e, sy: e * (.7 + r() * .6), giro: r() * 3.14, cor: new T.Color(t * (1 + r() * .25), t, t * .8).getHex() })
   }
@@ -275,9 +274,9 @@ function vegetacao(pegadas) {
 export function construirCena() {
   const tex = texturas(), grupo = new T.Group(), alvos = [], lampadas = []
   const chao = relevo(tex), lago = agua(tex), via = vias(tex)
-  grupo.add(chao, lago, via, viadutos(), tunel())
+  grupo.add(chao, lago, via, viadutos(), tunel(via.userData.brita))
   lampadas.push(plataforma(grupo, { x0: -25, x1: 25, z: 31.6, cob: [-15, 15], nome: 'ESTAÇÃO CENTRAL' }), plataforma(grupo, { x0: -25, x1: 25, z: 37.8, cob: [-15, 15], nome: 'ESTAÇÃO CENTRAL' }),
-    plataforma(grupo, { x0: -20, x1: 12, z: -37.85, cob: [-12, 5], lados: [1], nome: 'VALE VERDE' }), plataforma(grupo, { x0: -32, x1: -9, z: -22.85, y: 4.4, larg: 1.6, cob: [-28, -14], lados: [1], nome: 'ALTO DA SERRA' }))
+    plataforma(grupo, { x0: -20, x1: 12, z: -37.85, cob: [-12, 5], lados: [1], nome: 'VALE VERDE' }), plataforma(grupo, { x0: -32, x1: -9, z: -22.85, y: 4.1, larg: 1.6, cob: [-28, -14], lados: [1], nome: 'ALTO DA SERRA' }))
   passarela(grupo); rua(grupo)
   const pedra = cor(0x8d877a, .95)
   for (const l of LUGARES) {
@@ -289,12 +288,12 @@ export function construirCena() {
     o.position.set(x, y, z); o.rotation.y = giro; o.userData.produto = id; o.userData.modelo = id; grupo.add(o); alvos.push(o)
   }
   const passagens = PASSAGENS.map(p => { const c = Math.cos(p.giro), s = Math.sin(p.giro), q = criarPassagem({ vias: p.giro ? p.vias : p.vias.map(v => v - p.z), meia: 5, altura: (x, z) => G.altura(p.x + x * c + z * s, p.z - x * s + z * c) }); q.position.set(p.x, 0, p.z); q.rotation.y = p.giro; grupo.add(q); return q.userData.passagem })
-  const girador = deposito(grupo); alvos.push(...girador.userData.alvos, ...estacionados(grupo))
+  const girador = deposito(grupo); alvos.push(...girador.userData.locos, ...estacionados(grupo))
   const mata = vegetacao(LUGARES.map(pegada)); grupo.add(mata)
   const M = G.MUNDO, cx = (M.x0 + M.x1) / 2, cz = (M.z0 + M.z1) / 2, mx = (M.x1 - M.x0) / 2 - 1, mz = (M.z1 - M.z0) / 2 - 1
   const serra = montanhas({ alcance: 210, alto: 58, voltas: 280, aneis: 28, semente: 8, centro: [cx, cz], rx: mx, rz: mz, borda: a => { const c = Math.cos(a), s = Math.sin(a), k = Math.min(mx / Math.max(1e-6, Math.abs(c)), mz / Math.max(1e-6, Math.abs(s))), x = cx + c * k, z = cz + s * k; return [x, z, G.altura(x, z) - .25] } }); grupo.add(serra)
   // sinais nos pontos de espera, ligados à reserva real do trecho seguinte
-  const sinais = [['O1', 'OO'], ['O2', 'OO'], ['I1', 'IL'], ['I2', 'IL'], ['IL', null], ['IP', 'IO'], ['S4', 'IO'], ['IN', 'IP'], ['OL', null], ['S3', 'S4']].map(([id, seg]) => {
+  const sinais = [['O1', 'OO'], ['O2', 'OO'], ['I1', 'IL'], ['I2', 'IL'], ['IP', 'IO'], ['S4', 'IO'], ['IN', 'IP'], ['OL', 'OJ'], ['YS', 'OJ'], ['S3', 'S4'], ['OO', 'OP']].map(([id, seg]) => {
     const t = G.TRECHOS[id], s = t.comprimento - (t.foul ?? 1.5) + (t.foul ? .8 : 0), p = G.ponto(t, s), r = G.rumo(t, s), h = Math.hypot(r[0], r[2]), q = criarSinal(), lado = id === 'O1' || id === 'I2' ? -1 : id === 'I1' ? 1 : 1, d = id === 'I1' || id === 'O1' ? 1.3 : 1.75
     const x = p[0] + r[2] / h * d * lado, z = p[2] - r[0] / h * d * lado; q.grupo.position.set(x, id === 'S4' || id === 'S3' ? G.altura(x, z) : G.altura(x, z), z); q.grupo.scale.setScalar(.8); q.grupo.rotation.y = Math.atan2(r[2], -r[0]); grupo.add(q.grupo); return { ...q, id, seg }
   })

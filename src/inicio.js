@@ -6,7 +6,7 @@ import {PRODUTOS} from './produtos.mjs'
 import {icon} from './icons.js'
 import {htmlOpcoes,opcoes,profiles,nivelInicial,qualityKey} from './quality.js'
 const cartoes=[
-  ['grande-entroncamento','Grande Entroncamento','Quatro trens ao mesmo tempo, três estações, pátio, rotunda com girador e uma Central de tráfego para você comandar.'],
+  ['grande-entroncamento','Grande Entroncamento','Cinco trens ao mesmo tempo, três estações, pátio e rotunda ligados à linha, e um botão para comandar cada trem.'],
   ['serra-das-pontes','Serra das Pontes','Dois trens dividem uma ponte de via única entre a mata, a vila e a cidade.'],
   ['ultrapassagens','Duas Estações','Comande as ultrapassagens, o viaduto, o túnel e a doca de carga.'],
   ['montar','Monte a sua','Desenhe os trilhos, monte o trem e coloque as construções da loja onde quiser.']
