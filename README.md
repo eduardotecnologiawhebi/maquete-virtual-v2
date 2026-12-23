@@ -3,7 +3,7 @@
 Maquete de ferreomodelismo em 3D que roda no navegador (computador, tablet e celular), com trens e construções da Cordeiro’s Hobby Shop modelados no Blender. A V1 continua no projeto antigo e não foi alterada.
 
 - **Início** (`/`): escolha da maquete e vitrine de produtos
-- **Grande Entroncamento** (`#grande-entroncamento`): 4 trens com bloqueio por trechos, 3 estações, pátio, rotunda com girador, laço, túnel, Central de tráfego e modo Cinema
+- **Grande Entroncamento** (`#grande-entroncamento`): 5 trens com bloqueio por trechos, 3 estações, pátio e rotunda ligados à linha, laço, túnel, comandos por trem (botões A a E), Central de tráfego e modo Cinema
 - **Serra das Pontes** (`#serra-das-pontes`): dois trens, ponte de via única, passagem de nível, vila, cidade, fazenda e mina
 - **Duas Estações** (`#ultrapassagens`): desvios, viaduto, túnel e doca de carga
 - **Monte a sua** (`#montar`): traçado dos trilhos, trem, cores, 28 peças, horário e clima. Salva no navegador e gera link
